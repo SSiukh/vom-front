@@ -71,6 +71,7 @@ describe('OrdersApiService', () => {
     senderId: null,
     shipmentStatusId: null,
     search: null,
+    scanSheetRef: null,
   });
 
   it('gets a paginated list with page/pageSize and no filter params when unfiltered', () => {
@@ -147,10 +148,11 @@ describe('OrdersApiService', () => {
         senderId: 's1',
         shipmentStatusId: 'ss1',
         search: 'ivan',
+        scanSheetRef: 'r1',
       })
       .subscribe();
     const req = httpMock.expectOne(
-      `${baseUrl}?page=2&pageSize=10&dateFrom=2026-01-01&dateTo=2026-01-31&productTypeId=t1&senderId=s1&shipmentStatusId=ss1&search=ivan`,
+      `${baseUrl}?page=2&pageSize=10&dateFrom=2026-01-01&dateTo=2026-01-31&productTypeId=t1&senderId=s1&shipmentStatusId=ss1&search=ivan&scanSheetRef=r1`,
     );
     expect(req.request.method).toBe('GET');
     req.flush({ items: [], total: 0 });

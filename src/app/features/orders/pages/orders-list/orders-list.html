@@ -3,7 +3,19 @@
     <h1 class="page-title">Замовлення</h1>
   </div>
   <div class="detail-actions">
-    <button type="button" class="btn-ghost" [disabled]="syncing()" (click)="syncAllStatuses()">
+    @if (!selecting()) {
+      <button
+        type="button"
+        class="btn-ghost create-registry"
+        [disabled]="preparingRegistry() || syncing()"
+        (click)="startSelection()"
+      >
+        <svg lucideClipboardList [size]="14" [strokeWidth]="1.5"></svg>
+        {{ preparingRegistry() ? 'Оновлення статусів…' : 'Створити реєстр' }}
+      </button>
+    }
+    <button type="button" class="btn-ghost" [disabled]="syncing() || preparingRegistry() || selecting()"
+      (click)="syncAllStatuses()">
       <svg lucideRefreshCw [size]="14" [strokeWidth]="1.5"></svg>
       {{ syncing() ? 'Синхронізація…' : 'Синхронізувати статуси' }}
     </button>
@@ -16,6 +28,55 @@
 
 @if (syncResultMessage()) {
   <div class="success-banner">{{ syncResultMessage() }}</div>
+}
+
+@if (registryError()) {
+  <div class="error-text">{{ registryError() }}</div>
+}
+
+@if (createdRegistry(); as created) {
+  <div class="success-banner">
+    Реєстр №{{ created.result.number }} створено, посилок: {{ created.result.addedOrderIds.length }}
+    <button type="button" class="btn-ghost" (click)="openCreatedRegistry(created)">
+      Відкрити реєстр
+    </button>
+  </div>
+  @if (created.result.failedOrderIds.length > 0 || created.result.errors.length > 0) {
+    <div class="warning-banner">
+      @if (created.failedWaybills) {
+        <div>Не додано: {{ created.failedWaybills }}</div>
+      }
+      @for (message of created.result.errors; track $index) {
+        <div>{{ message }}</div>
+      }
+    </div>
+  }
+}
+
+@if (selecting()) {
+  <div class="registry-bar">
+    <span>
+      Вибрано: {{ selection.count() }}. Перша посилка визначає відправника й адресу відправлення.
+    </span>
+    <div class="detail-actions">
+      <button
+        type="button"
+        class="btn-ghost registry-bar__cancel"
+        [disabled]="creatingRegistry()"
+        (click)="cancelSelection()"
+      >
+        Скасувати
+      </button>
+      <button
+        type="button"
+        class="btn-primary registry-bar__create"
+        [disabled]="selection.count() === 0 || creatingRegistry()"
+        (click)="createRegistry()"
+      >
+        {{ creatingRegistry() ? 'Створення…' : 'Створити' }}
+      </button>
+    </div>
+  </div>
 }
 
 <div class="filters-row">
@@ -62,17 +123,19 @@
       [options]="senderOptions()"
     />
   </div>
-  <div class="date-field">
-    <label for="shipmentStatusId">Статус відправлення</label>
-    <app-dropdown
-      class="filter-select"
-      size="sm"
-      triggerId="shipmentStatusId"
-      [value]="shipmentStatusId() ?? ''"
-      (valueChange)="onShipmentStatusChange($event)"
-      [options]="shipmentStatusOptions()"
-    />
-  </div>
+  @if (!selecting()) {
+    <div class="date-field">
+      <label for="shipmentStatusId">Статус відправлення</label>
+      <app-dropdown
+        class="filter-select"
+        size="sm"
+        triggerId="shipmentStatusId"
+        [value]="shipmentStatusId() ?? ''"
+        (valueChange)="onShipmentStatusChange($event)"
+        [options]="shipmentStatusOptions()"
+      />
+    </div>
+  }
   @if (canSort()) {
     <div class="date-field">
       <span class="date-field__label">Сортування</span>
@@ -115,25 +178,36 @@
       <svg lucidePackageOpen [size]="22" [strokeWidth]="1.5"></svg>
     </span>
     <div class="empty-state__title">
-      {{ hasActiveFilters() ? 'Нічого не знайдено' : 'Замовлень поки немає' }}
+      @if (selecting()) {
+        Немає посилок для реєстру
+      } @else {
+        {{ hasActiveFilters() ? 'Нічого не знайдено' : 'Замовлень поки немає' }}
+      }
     </div>
     <div class="empty-state__text">
-      @if (hasActiveFilters()) {
+      @if (selecting()) {
+        Підходять лише посилки з ЕН, без статусу і поза реєстрами.
+      } @else if (hasActiveFilters()) {
         За обраними фільтрами або пошуком нічого не знайдено. Змініть або скиньте фільтри.
       } @else {
         Створіть перше замовлення, щоб побачити його тут.
       }
     </div>
-    <button type="button" class="btn-primary" (click)="goToCreate()">
-      <svg lucidePlus [size]="14" [strokeWidth]="1.5"></svg>
-      Створити замовлення
-    </button>
+    @if (!selecting()) {
+      <button type="button" class="btn-primary" (click)="goToCreate()">
+        <svg lucidePlus [size]="14" [strokeWidth]="1.5"></svg>
+        Створити замовлення
+      </button>
+    }
   </div>
 } @else {
   <div class="data-table-wrapper">
     <table class="data-table">
       <thead>
         <tr>
+          @if (selecting()) {
+            <th class="col-select"></th>
+          }
           <th>№ ЕН</th>
           <th>Дата</th>
           <th>Отримувач</th>
@@ -151,11 +225,31 @@
             class="is-clickable"
             role="button"
             tabindex="0"
-            [attr.aria-label]="'Деталі замовлення ' + (order.npWaybillNumber ?? order.id)"
+            [attr.aria-label]="
+              (selecting() ? 'Вибрати замовлення ' : 'Деталі замовлення ') +
+              (order.npWaybillNumber ?? order.id)
+            "
             (click)="onRowClick($event, order)"
             (keydown.enter)="onRowClick($event, order)"
             (keydown.space)="onRowSpaceKey($event, order)"
           >
+            @if (selecting()) {
+              <td class="col-select">
+                <input
+                  type="checkbox"
+                  class="checkbox-input"
+                  [attr.aria-label]="'Додати в реєстр ' + (order.npWaybillNumber ?? order.id)"
+                  [title]="selection.blockedReason(order) ?? ''"
+                  [checked]="selection.isSelected(order.id)"
+                  [disabled]="
+                    !selection.isSelected(order.id) && selection.blockedReason(order) !== null
+                  "
+                  (click)="$event.stopPropagation()"
+                  (keydown)="$event.stopPropagation()"
+                  (change)="selection.toggle(order)"
+                />
+              </td>
+            }
             <td class="waybill-number">
               @if (order.npWaybillNumber; as waybill) {
                 <app-copyable-text [value]="waybill" />
@@ -183,6 +277,15 @@
             </td>
             <td class="col-flags">
               <span class="order-flags">
+                @if (order.scanSheetRef) {
+                  <span
+                    class="status-badge status-badge--muted registry-mark"
+                    title="В реєстрі"
+                    aria-label="В реєстрі"
+                  >
+                    <svg lucideClipboardList [size]="12" [strokeWidth]="1.5"></svg>
+                  </span>
+                }
                 @if (order.isPacked) {
                   <span
                     class="status-badge status-badge--success"

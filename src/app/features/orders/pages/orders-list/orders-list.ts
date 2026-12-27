@@ -6,13 +6,19 @@ import { ActivatedRoute, Router } from '@angular/router';
 import type { Subscription } from 'rxjs';
 import {
   LucideCircleAlert,
+  LucideClipboardList,
   LucidePackageCheck,
   LucidePackageOpen,
   LucidePlus,
   LucideRefreshCw,
   LucideWallet,
 } from '@lucide/angular';
-import { NO_SHIPMENT_STATUS, OrdersApiService } from '../../../../core/api/orders-api.service';
+import {
+  NO_SCAN_SHEET,
+  NO_SHIPMENT_STATUS,
+  OrdersApiService,
+} from '../../../../core/api/orders-api.service';
+import { ScanSheetsApiService } from '../../../../core/api/scan-sheets-api.service';
 import { SendersApiService } from '../../../../core/api/senders-api.service';
 import { DictionariesService } from '../../../../core/dictionaries/dictionaries.service';
 import { FEATURE_ROUTES } from '../../../../core/routes.constants';
@@ -26,14 +32,23 @@ import { DEFAULT_PAGE_SIZE, Pagination } from '../../../../shared/ui/pagination/
 import { SearchInput } from '../../../../shared/ui/search-input/search-input';
 import { Tooltip } from '../../../../shared/directives/tooltip.directive';
 import { queryParamNumber, queryParamString } from '../../../../shared/utils/query-params.util';
+import { scanSheetErrorMessage } from '../../../../shared/utils/scan-sheet-error.util';
 import { shipmentStatusBadgeClass } from '../../../../shared/utils/shipment-status-badge.util';
+import type { CreateScanSheetResult } from '../../../registries/models/scan-sheet.model';
 import type { Sender } from '../../../senders/models/sender.model';
 import type { BulkSyncStatusResult, Order } from '../../models/order.model';
 import { DatePicker } from '../../../../shared/ui/date-picker/date-picker';
+import { RegistrySelection } from '../../services/registry-selection.service';
 
 const SENDERS_FETCH_PAGE_SIZE = 100;
 
 type SortOrder = 'newest' | 'oldest';
+
+interface CreatedRegistry {
+  result: CreateScanSheetResult;
+  senderId: string;
+  failedWaybills: string;
+}
 
 @Component({
   selector: 'app-orders-list',
@@ -51,13 +66,17 @@ type SortOrder = 'newest' | 'oldest';
     LucideCircleAlert,
     LucideRefreshCw,
     LucideWallet,
+    LucideClipboardList,
   ],
+  providers: [RegistrySelection],
   templateUrl: './orders-list.html',
   styleUrl: './orders-list.css',
 })
 export class OrdersList {
   private readonly ordersApi = inject(OrdersApiService);
   private readonly sendersApi = inject(SendersApiService);
+  private readonly scanSheetsApi = inject(ScanSheetsApiService);
+  protected readonly selection = inject(RegistrySelection);
   protected readonly dictionaries = inject(DictionariesService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
@@ -95,6 +114,12 @@ export class OrdersList {
   protected readonly sortOrder = signal<SortOrder>('newest');
   protected readonly syncing = signal(false);
   protected readonly syncResultMessage = signal<string | null>(null);
+
+  protected readonly preparingRegistry = signal(false);
+  protected readonly selecting = signal(false);
+  protected readonly creatingRegistry = signal(false);
+  protected readonly registryError = signal<string | null>(null);
+  protected readonly createdRegistry = signal<CreatedRegistry | null>(null);
 
   protected readonly hasActiveFilters = computed(
     () =>
@@ -205,6 +230,82 @@ export class OrdersList {
     this.load();
   }
 
+  startSelection(): void {
+    if (this.preparingRegistry() || this.syncing()) {
+      return;
+    }
+    this.preparingRegistry.set(true);
+    this.registryError.set(null);
+    this.createdRegistry.set(null);
+    this.ordersApi
+      .syncAllStatuses()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => this.enterSelection(),
+        error: () => {
+          this.registryError.set(
+            'Не вдалося оновити статуси — деякі посилки зі списку могли вже бути відправлені',
+          );
+          this.enterSelection();
+        },
+      });
+  }
+
+  cancelSelection(): void {
+    this.registryError.set(null);
+    this.leaveSelection();
+  }
+
+  createRegistry(): void {
+    const selected = this.selection.orders();
+    if (selected.length === 0 || this.creatingRegistry()) {
+      return;
+    }
+    this.creatingRegistry.set(true);
+    this.registryError.set(null);
+    this.scanSheetsApi
+      .create(selected.map((order) => order.id))
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (result) => {
+          this.creatingRegistry.set(false);
+          this.createdRegistry.set({
+            result,
+            senderId: selected[0].senderId,
+            failedWaybills: selected
+              .filter((order) => result.failedOrderIds.includes(order.id))
+              .map((order) => order.npWaybillNumber ?? order.id)
+              .join(', '),
+          });
+          this.leaveSelection();
+        },
+        error: (error: unknown) => {
+          this.creatingRegistry.set(false);
+          this.registryError.set(this.resolveCreateErrorMessage(error));
+          if (!(error instanceof HttpErrorResponse && error.status === 429)) {
+            this.selection.clear();
+          }
+          this.load();
+        },
+      });
+  }
+
+  private resolveCreateErrorMessage(error: unknown): string {
+    if (error instanceof HttpErrorResponse && error.status === 502) {
+      return 'Реєстр міг створитися в Новій Пошті, але не зберегтися тут. Перед повторною спробою перевірте кабінет Нової Пошти і видаліть його там вручну.';
+    }
+    if (!(error instanceof HttpErrorResponse) || error.status === 0) {
+      return 'Невідомо, чи створився реєстр — перед повторною спробою перевірте сторінку «Реєстри»';
+    }
+    return scanSheetErrorMessage(error, 'Не вдалося створити реєстр');
+  }
+
+  openCreatedRegistry(created: CreatedRegistry): void {
+    void this.router.navigate([FEATURE_ROUTES.registries, created.result.ref], {
+      queryParams: { senderId: created.senderId },
+    });
+  }
+
   goToCreate(): void {
     this.router.navigateByUrl(`${FEATURE_ROUTES.orders}/new`);
   }
@@ -217,7 +318,7 @@ export class OrdersList {
     if ((event.target as HTMLElement).closest('.copyable-text')) {
       return;
     }
-    this.goToDetail(order);
+    this.activateRow(order);
   }
 
   onRowSpaceKey(event: Event, order: Order): void {
@@ -225,7 +326,34 @@ export class OrdersList {
       return;
     }
     event.preventDefault();
+    this.activateRow(order);
+  }
+
+  private activateRow(order: Order): void {
+    if (this.selecting()) {
+      this.selection.toggle(order);
+      return;
+    }
     this.goToDetail(order);
+  }
+
+  private enterSelection(): void {
+    this.preparingRegistry.set(false);
+    this.selecting.set(true);
+    this.reloadFromFirstPage();
+  }
+
+  private leaveSelection(): void {
+    this.selecting.set(false);
+    this.selection.clear();
+    this.reloadFromFirstPage();
+  }
+
+  private reloadFromFirstPage(): void {
+    this.orders.set([]);
+    this.page.set(1);
+    this.syncQueryParams();
+    this.load();
   }
 
   itemsSummary(order: Order): string {
@@ -254,7 +382,7 @@ export class OrdersList {
   }
 
   syncAllStatuses(): void {
-    if (this.syncing()) {
+    if (this.syncing() || this.preparingRegistry() || this.selecting()) {
       return;
     }
     this.syncing.set(true);
@@ -347,8 +475,9 @@ export class OrdersList {
         dateTo: this.dateTo(),
         productTypeId: this.productTypeId(),
         senderId: this.senderId(),
-        shipmentStatusId: this.shipmentStatusId(),
+        shipmentStatusId: this.selecting() ? NO_SHIPMENT_STATUS : this.shipmentStatusId(),
         search: this.search(),
+        scanSheetRef: this.selecting() ? NO_SCAN_SHEET : null,
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({

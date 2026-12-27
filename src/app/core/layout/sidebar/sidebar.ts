@@ -1,6 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import {
+  LucideClipboardList,
   LucideDynamicIcon,
   LucideKeyRound,
   LucideLayoutDashboard,
@@ -27,6 +28,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { label: 'Замовлення', path: FEATURE_ROUTES.orders, icon: LucidePackage },
+  { label: 'Реєстри', path: FEATURE_ROUTES.registries, icon: LucideClipboardList },
   { label: 'Товари', path: FEATURE_ROUTES.products, icon: LucideTag },
   { label: 'Витрати', path: FEATURE_ROUTES.expenses, icon: LucideWallet },
   { label: 'Таблиця', path: FEATURE_ROUTES.crm, icon: LucideTable2 },

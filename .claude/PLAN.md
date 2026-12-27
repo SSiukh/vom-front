@@ -2720,3 +2720,16 @@ are read-only views built last since they aggregate everything else).
       complexity to collapse it back to one stop — worth knowing if a
       future tab-order complaint traces back here.
       1101/1101 tests passing, clean lint/build.
+
+## Nova Poshta registries (scan sheets)
+
+- [x] Sidebar item "Реєстри": per-sender tabs, list with PDF download and
+      disband; detail page with all orders of a registry (PDF, disband,
+      remove parcel); creation from the orders list (statuses synced first,
+      only parcels with a waybill, no status, outside registries; one sender
+      and one sender address). Contract:
+      `.claude/artifacts/backend/SCAN_SHEETS_FRONTEND.md`. Decisions
+      (2026-12-28): parcels are added only at creation; selection survives
+      pagination.
+- [x] "In registry" mark: icon badge in the orders list flags column, linked
+      badge on the order detail page.

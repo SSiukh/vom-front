@@ -1,0 +1,161 @@
+<button type="button" class="breadcrumb" (click)="goBack()">
+  <svg lucideChevronLeft [size]="14" [strokeWidth]="1.5"></svg>
+  Реєстри
+</button>
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">
+      @if (sheet(); as sheet) {
+        Реєстр №{{ sheet.number }}
+      } @else {
+        Реєстр
+      }
+    </h1>
+    @if (sheet(); as sheet) {
+      <div class="page-subtitle">
+        Створено {{ formatDate(sheet.dateTime) }} · посилок: {{ sheet.count }}
+        @if (sheet.printed) {
+          · друкувався
+        }
+      </div>
+    }
+  </div>
+  <div class="detail-actions">
+    <button
+      type="button"
+      class="btn-ghost registry-pdf"
+      [disabled]="actionsDisabled()"
+      (click)="requestPdf()"
+    >
+      <svg lucideDownload [size]="14" [strokeWidth]="1.5"></svg>
+      Завантажити PDF
+    </button>
+    <button
+      type="button"
+      class="btn-outline-danger registry-disband"
+      [disabled]="actionsDisabled()"
+      (click)="requestDisband()"
+    >
+      <svg lucideTrash2 [size]="14" [strokeWidth]="1.5"></svg>
+      Розформувати
+    </button>
+  </div>
+</div>
+
+@if (actionError()) {
+  <div class="error-text">{{ actionError() }}</div>
+}
+
+@if (missing()) {
+  <div class="warning-banner registry-missing">
+    Реєстру немає в списку Нової Пошти — можливо, його видалили в кабінеті.
+  </div>
+}
+
+@if (countMismatch()) {
+  <div class="warning-banner">
+    Кількість посилок у Новій Пошті не збігається зі списком нижче — можливо, реєстр змінювали в
+    кабінеті Нової Пошти.
+  </div>
+}
+
+@if (error()) {
+  <div class="error-text">{{ error() }}</div>
+} @else if (loading() && orders().length === 0) {
+  <div class="loading-text">Завантаження…</div>
+} @else if (orders().length === 0) {
+  <div class="empty-state">
+    <div class="empty-state__title">У реєстрі немає замовлень</div>
+  </div>
+} @else {
+  <div class="data-table-wrapper">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>№ ЕН</th>
+          <th>Дата</th>
+          <th>Отримувач</th>
+          <th>Телефон</th>
+          <th class="col-num">Вартість</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (order of orders(); track order.id) {
+          <tr
+            class="is-clickable"
+            role="button"
+            tabindex="0"
+            [attr.aria-label]="'Деталі замовлення ' + (order.npWaybillNumber ?? order.id)"
+            (click)="openOrder(order)"
+            (keydown.enter)="openOrder(order)"
+            (keydown.space)="onRowSpaceKey($event, order)"
+          >
+            <td class="waybill-number">{{ order.npWaybillNumber ?? '—' }}</td>
+            <td>{{ order.createdAt | date: 'dd.MM.yyyy' }}</td>
+            <td>
+              {{ order.recipient.lastName }} {{ order.recipient.firstName }}
+              {{ order.recipient.middleName ?? '' }}
+            </td>
+            <td>{{ order.recipient.phone }}</td>
+            <td class="col-num">{{ order.totalAmount }} ₴</td>
+            <td>
+              <span class="row-actions">
+                <button
+                  type="button"
+                  class="icon-action icon-action--danger registry-remove"
+                  title="Прибрати з реєстру"
+                  aria-label="Прибрати з реєстру"
+                  [disabled]="busy()"
+                  (click)="requestRemove(order, $event)"
+                  (keydown.enter)="$event.stopPropagation()"
+                  (keydown.space)="$event.stopPropagation()"
+                >
+                  <svg lucideX [size]="14" [strokeWidth]="1.5"></svg>
+                </button>
+              </span>
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <app-pagination
+    [page]="page()"
+    [pageSize]="pageSize()"
+    [total]="total()"
+    (pageChange)="onPageChange($event)"
+    (pageSizeChange)="onPageSizeChange($event)"
+  />
+}
+
+<app-confirm-dialog
+  [open]="confirmingPdf()"
+  title="Завантажити PDF?"
+  [message]="printMessage"
+  confirmLabel="Завантажити"
+  (confirmed)="confirmPdf()"
+  (cancelled)="cancelPdf()"
+/>
+
+<app-confirm-dialog
+  [open]="confirmingDisband()"
+  title="Розформувати реєстр?"
+  [message]="disbandMessage"
+  confirmLabel="Розформувати"
+  [confirmDisabled]="busy()"
+  (confirmed)="confirmDisband()"
+  (cancelled)="cancelDisband()"
+/>
+
+<app-confirm-dialog
+  [open]="removeTarget() !== null"
+  title="Прибрати посилку?"
+  [message]="removeMessage()"
+  confirmLabel="Прибрати"
+  [confirmDisabled]="busy()"
+  (confirmed)="confirmRemove()"
+  (cancelled)="cancelRemove()"
+/>

@@ -15,6 +15,7 @@ import { REQUEST_TIMEOUT_MS } from '../interceptors/request-timeout.interceptor'
 const SYNC_ALL_STATUSES_TIMEOUT_MS = 90_000;
 
 export const NO_SHIPMENT_STATUS = 'none';
+export const NO_SCAN_SHEET = 'none';
 
 export interface OrdersListFilters {
   dateFrom: string | null;
@@ -23,6 +24,7 @@ export interface OrdersListFilters {
   senderId: string | null;
   shipmentStatusId: string | null;
   search: string | null;
+  scanSheetRef: string | null;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -53,6 +55,9 @@ export class OrdersApiService {
     }
     if (filters.search) {
       params = params.set('search', filters.search);
+    }
+    if (filters.scanSheetRef) {
+      params = params.set('scanSheetRef', filters.scanSheetRef);
     }
     return this.http.get<PaginatedResponse<Order>>(this.baseUrl, { params });
   }

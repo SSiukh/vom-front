@@ -3,7 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LucideChevronLeft, LucideDownload, LucidePencil, LucideTrash2, LucideX } from '@lucide/angular';
 import { catchError, of, switchMap } from 'rxjs';
 import { OrdersApiService } from '../../../../core/api/orders-api.service';
@@ -25,6 +25,7 @@ const SENDERS_FETCH_PAGE_SIZE = 100;
   selector: 'app-orders-detail',
   imports: [
     DatePipe,
+    RouterLink,
     ConfirmDialog,
     CopyableText,
     LucideChevronLeft,
@@ -44,6 +45,8 @@ export class OrdersDetail {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly sanitizer = inject(DomSanitizer);
+
+  protected readonly registriesPath = FEATURE_ROUTES.registries;
 
   private orderId = '';
 

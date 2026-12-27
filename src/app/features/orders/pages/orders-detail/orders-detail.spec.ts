@@ -139,6 +139,24 @@ describe('OrdersDetail', () => {
     expect(el.querySelector('.data-table tbody')?.textContent).toContain('300 ₴');
   });
 
+  it('links the registry mark to the registry page', () => {
+    create();
+    flushOrder({ scanSheetRef: 'r1' });
+    flushSenderLookups();
+
+    expect(el.querySelector('.registry-mark')?.getAttribute('href')).toBe(
+      '/registries/r1?senderId=s1',
+    );
+  });
+
+  it('shows no registry mark for an order outside registries', () => {
+    create();
+    flushOrder({ scanSheetRef: null });
+    flushSenderLookups();
+
+    expect(el.querySelector('.registry-mark')).toBeNull();
+  });
+
   it('copies the waybill number to the clipboard from the page title', () => {
     create();
     flushOrder();

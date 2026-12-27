@@ -23,6 +23,14 @@
             label
           }}</span>
         }
+        @if (order.scanSheetRef; as scanSheetRef) {
+          <a
+            class="status-badge status-badge--muted order-status-badge registry-mark"
+            [routerLink]="[registriesPath, scanSheetRef]"
+            [queryParams]="{ senderId: order.senderId }"
+            >В реєстрі</a
+          >
+        }
       </h1>
       <div class="page-subtitle">Створено {{ order.createdAt | date: 'dd.MM.yyyy, HH:mm' }}</div>
     </div>
