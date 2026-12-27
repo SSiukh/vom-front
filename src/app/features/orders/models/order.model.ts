@@ -39,6 +39,7 @@ export interface Order {
   deliveryDetails: DeliveryDetails;
   npWaybillNumber: string | null;
   npWaybillRef: string | null;
+  scanSheetRef: string | null;
   shipmentStatusId: string | null;
   isPacked: boolean;
   isOutOfStock: boolean;

@@ -183,6 +183,13 @@ describe('OrdersList', () => {
     expect(el.querySelector('.col-flags .status-badge')).toBeNull();
   });
 
+  it('marks an order that is in a registry', () => {
+    create();
+    flushList([order({ scanSheetRef: 'r1' })], 1);
+
+    expect(el.querySelector('.col-flags .registry-mark')?.getAttribute('title')).toBe('В реєстрі');
+  });
+
   it('shows the packed badge when isPacked is true', () => {
     create();
     flushList([order({ isPacked: true })], 1);
@@ -771,6 +778,132 @@ describe('OrdersList', () => {
       .expectOne(`${baseUrl}/sync-statuses`)
       .flush({ totalOrders: 0, updatedCount: 0, unmappedCount: 0 });
     flushList([order()], 1);
+  });
+
+  describe('registry creation', () => {
+    const syncUrl = `${baseUrl}/sync-statuses`;
+    const scanSheetsUrl = `${environment.apiUrl}/scan-sheets`;
+    const selectionUrl = `${baseUrl}?page=1&pageSize=10&shipmentStatusId=none&scanSheetRef=none`;
+    const parcel = (id: string, overrides: Partial<Record<string, unknown>> = {}) =>
+      order({ id, npWaybillRef: `ref-${id}`, scanSheetRef: null, ...overrides });
+    const button = (selector: string) => el.querySelector(selector) as HTMLButtonElement;
+    const checkboxes = () =>
+      Array.from(el.querySelectorAll('.col-select input')) as HTMLInputElement[];
+
+    const startSelection = (items: unknown[]) => {
+      create();
+      flushList([], 0);
+      button('.create-registry').click();
+      httpMock.expectOne(syncUrl).flush({ totalOrders: 0, updatedCount: 0, unmappedCount: 0 });
+      fixture.detectChanges();
+      flushList(items, items.length, selectionUrl);
+    };
+
+    it('syncs statuses first and disables parcels that do not match the first one', () => {
+      startSelection([
+        parcel('1'),
+        parcel('2'),
+        parcel('3', { senderAddressRef: 'addr-2' }),
+        parcel('4', { npWaybillRef: null }),
+      ]);
+      expect(checkboxes().map((box) => box.disabled)).toEqual([false, false, false, true]);
+
+      checkboxes()[0].click();
+      fixture.detectChanges();
+
+      expect(checkboxes().map((box) => box.disabled)).toEqual([false, false, true, true]);
+    });
+
+    it('creates a registry and reports rejected parcels', () => {
+      startSelection([parcel('1'), parcel('2', { npWaybillNumber: '999' })]);
+      (el.querySelectorAll('tbody tr')[0] as HTMLElement).click();
+      checkboxes()[1].click();
+      fixture.detectChanges();
+
+      button('.registry-bar__create').click();
+      const request = httpMock.expectOne(scanSheetsUrl);
+      expect(request.request.body).toEqual({ orderIds: ['1', '2'] });
+      request.flush({
+        ref: 'r1',
+        number: '105',
+        addedOrderIds: ['1'],
+        failedOrderIds: ['2'],
+        errors: ['Відмова'],
+      });
+      fixture.detectChanges();
+      flushList([], 0);
+
+      expect(el.querySelector('.success-banner')?.textContent).toContain('№105');
+      expect(el.querySelector('.warning-banner')?.textContent).toContain('999');
+      expect(el.querySelector('.warning-banner')?.textContent).toContain('Відмова');
+      expect(el.querySelector('.registry-bar')).toBeNull();
+    });
+
+    it('drops the selection and shows the reason when creation fails', () => {
+      startSelection([parcel('1')]);
+      checkboxes()[0].click();
+      fixture.detectChanges();
+
+      button('.registry-bar__create').click();
+      httpMock
+        .expectOne(scanSheetsUrl)
+        .flush({ message: 'nope' }, { status: 400, statusText: 'Bad Request' });
+      flushList([parcel('1')], 1, selectionUrl);
+
+      expect(el.querySelector('.error-text')?.textContent).toContain('nope');
+      expect(checkboxes()[0].checked).toBe(false);
+    });
+
+    it('warns about a possibly created registry on a 502', () => {
+      startSelection([parcel('1')]);
+      checkboxes()[0].click();
+      fixture.detectChanges();
+
+      button('.registry-bar__create').click();
+      fixture.detectChanges();
+      expect(button('.registry-bar__cancel').disabled).toBe(true);
+      httpMock.expectOne(scanSheetsUrl).flush({}, { status: 502, statusText: 'Bad Gateway' });
+      flushList([parcel('1')], 1, selectionUrl);
+
+      expect(el.querySelector('.error-text')?.textContent).toContain('вручну');
+    });
+
+    it('keeps the selection across pages', () => {
+      create();
+      flushList([], 0);
+      button('.create-registry').click();
+      httpMock.expectOne(syncUrl).flush({ totalOrders: 0, updatedCount: 0, unmappedCount: 0 });
+      fixture.detectChanges();
+      flushList([parcel('1')], 11, selectionUrl);
+      checkboxes()[0].click();
+
+      (fixture.componentInstance as OrdersList).onPageChange(2);
+      flushList([parcel('2')], 11, selectionUrl.replace('page=1&', 'page=2&'));
+
+      expect(el.querySelector('.registry-bar')?.textContent).toContain('Вибрано: 1');
+    });
+
+    it('still enters selection mode when the status sync fails', () => {
+      create();
+      flushList([], 0);
+      button('.create-registry').click();
+      httpMock.expectOne(syncUrl).flush({}, { status: 429, statusText: 'Too Many Requests' });
+      fixture.detectChanges();
+      flushList([parcel('1')], 1, selectionUrl);
+
+      expect(el.querySelector('.error-text')?.textContent).toContain('статуси');
+      expect(el.querySelector('.registry-bar')).not.toBeNull();
+    });
+
+    it('leaves selection mode on cancel', () => {
+      startSelection([parcel('1')]);
+
+      button('.registry-bar__cancel').click();
+      fixture.detectChanges();
+      flushList([parcel('1')], 1);
+
+      expect(checkboxes()).toEqual([]);
+    });
   });
 });
 

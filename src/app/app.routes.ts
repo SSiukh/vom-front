@@ -21,6 +21,10 @@ export const routes: Routes = [
         loadChildren: () => import('./features/orders/orders.routes').then((m) => m.ORDERS_ROUTES),
       },
       {
+        path: FEATURE_ROUTES.registries.slice(1),
+        loadChildren: () => import('./features/registries/registries.routes').then((m) => m.REGISTRIES_ROUTES),
+      },
+      {
         path: FEATURE_ROUTES.senders.slice(1),
         loadChildren: () => import('./features/senders/senders.routes').then((m) => m.SENDERS_ROUTES),
       },

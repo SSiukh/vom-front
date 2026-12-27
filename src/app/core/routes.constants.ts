@@ -1,5 +1,6 @@
 export const FEATURE_ROUTES = {
   orders: '/orders',
+  registries: '/registries',
   products: '/products',
   expenses: '/expenses',
   crm: '/crm',
